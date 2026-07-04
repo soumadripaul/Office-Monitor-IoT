@@ -68,14 +68,6 @@ an optional Discord bot token.
 
 ---
 
-## 🎥 Demo video
-
-A short walkthrough of the live dashboard, simulator and Discord bot:
-
-[![Watch the demo on Loom](https://cdn.loom.com/sessions/thumbnails/PASTE_VIDEO_ID-with-play.gif)](https://www.loom.com/share/PASTE_VIDEO_ID)
-
----
-
 ## Architecture
 
 ```
