@@ -69,12 +69,12 @@ an optional Discord bot token.
 
 ## 🎥 Demo video
 
-A short walkthrough of the live dashboard, simulator and Discord bot:
-
-[![Watch the demo on Loom](https://cdn.loom.com/sessions/thumbnails/PASTE_VIDEO_ID-with-play.gif)](https://www.loom.com/share/72794aeb8c784609841958b7dd22137e)
+A short walkthrough of the live dashboard, simulator and Discord bot: [Watch the demo video on Loom](https://www.loom.com/share/72794aeb8c784609841958b7dd22137e)
 ---
 
 ## Architecture
+
+![System architecture](screenshots/System-Architecture.webp)
 
 ```
                 ┌────────────────────────┐
@@ -318,8 +318,6 @@ backend (REST for commands, WebSockets for live updates), which serves both the
 and fans new events out to the SQLite database, the dashboard, and the Discord
 alert channel.
 
-![System architecture](docs/screenshots/system-architecture.png)
-
 The diagram breaks down into four swimlanes:
 
 - **Users** — *Office User* and *Boss* consume the system through the web
@@ -341,22 +339,22 @@ service writes → WS broadcast → Discord alert).
 
 ## Screenshots
 
-> Drop your captured PNGs into `docs/screenshots/` using the file names below
+> The captured WebPs live in `screenshots/` using the file names below
 > and they will render inline in GitHub / GitLab preview.
 
 ### Live dashboard
-![Dashboard overview](docs/screenshots/dashboard.png)
+![Dashboard overview](screenshots/Dashboard.webp)
 
 The dark-themed dashboard with summary cards, live per-room breakdown and
 the SVG floor plan.
 
 ### Per-room breakdown + history
-![Rooms and history](docs/screenshots/rooms-history.png)
+![Rooms and history](screenshots/PerRoomDevice.webp)
 
 Per-room watt totals, ON/OFF counts, and the last-7-days energy bar list.
 
 ### Floor plan with live fixtures
-![Floor plan](docs/screenshots/floorplan.png)
+![Floor plan](screenshots/OfficeFloor.webp)
 
 The SVG floor plan: Drawing Room (sofa + coffee table + lounge chair),
 Work Room 1 + Work Room 2 (desks & chairs), corridor + entry, with ceiling
@@ -364,13 +362,13 @@ fans and lights that visually flip ON/OFF as the simulator (or real
 hardware) changes state.
 
 ### Alerts panel
-![Alerts](docs/screenshots/alerts.png)
+![Alerts](screenshots/Alerts.webp)
 
 Severity-badged alert stream — info / warning / critical — newest first,
 with active/resolved column.
 
 ### Discord bot
-![Discord bot](docs/screenshots/discord-bot.png)
+![Discord bot](screenshots/DiscordBot.webp)
 
 `!status`, `!room work1`, `!usage 14` rendered as conversational text. The
 bottom shows an auto-posted alert from the watcher.
@@ -378,6 +376,8 @@ bottom shows an auto-posted alert from the watcher.
 ---
 
 ## 🔌 Hardware Design
+
+![Circuit design](screenshots/CircuitDesign.webp)
 
 ### 🧠 Core Controller
 - **ESP32 DevKit V1**
