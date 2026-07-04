@@ -13,5 +13,8 @@ env/
 logs/
 staticfiles/
 media/
+.puku/
+Screenshots/
 .alert_watermark
 *.log
+*.err
