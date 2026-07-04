@@ -1,0 +1,909 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+
+<!-- ===================== Page header ===================== -->
+<section class="page-header d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+    <div>
+        <h1>
+            <i class="bi bi-speedometer2"></i>
+            Live Dashboard
+        </h1>
+        <p>Real-time power consumption, device states and alert status across the office.</p>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <button id="refresh-now" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+        </button>
+        <a href="/admin/" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-shield-lock me-1"></i>Admin
+        </a>
+    </div>
+</section>
+
+<!-- ===================== Summary cards ===================== -->
+<div class="row g-3 mb-4">
+    <!-- Devices ON -->
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="summary-card accent-success" id="card-devices-on">
+            <div class="d-flex justify-content-between align-items-start">
+                <div class="summary-icon"><i class="bi bi-power"></i></div>
+                <span class="text-secondary small"><i class="bi bi-check2-circle"></i></span>
+            </div>
+            <p class="summary-label">Devices ON</p>
+            <p class="summary-value">
+                <span id="devices-on-value">{{ snapshot.device_counts.devices_on }}</span>
+            </p>
+            <div class="summary-bar"><span id="devices-on-bar" style="width: 0%"></span></div>
+            <div class="summary-sub">
+                <span id="devices-on-ratio">0%</span> of fleet active
+            </div>
+        </div>
+    </div>
+
+    <!-- Devices OFF -->
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="summary-card accent-secondary" id="card-devices-off">
+            <div class="d-flex justify-content-between align-items-start">
+                <div class="summary-icon"><i class="bi bi-toggle-off"></i></div>
+                <span class="text-secondary small"><i class="bi bi-moon-stars"></i></span>
+            </div>
+            <p class="summary-label">Devices OFF</p>
+            <p class="summary-value">
+                <span id="devices-off-value">{{ snapshot.device_counts.devices_off }}</span>
+            </p>
+            <div class="summary-bar"><span id="devices-off-bar" style="width: 0%"></span></div>
+            <div class="summary-sub">
+                <span id="devices-total-meta">
+                    {{ snapshot.device_counts.devices_on }} of
+                    {{ snapshot.device_counts.total_devices }} devices drawing power
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Total Power -->
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="summary-card accent-primary" id="card-total-power">
+            <div class="d-flex justify-content-between align-items-start">
+                <div class="summary-icon"><i class="bi bi-lightning-charge-fill"></i></div>
+                <span class="text-secondary small"><i class="bi bi-bolt"></i></span>
+            </div>
+            <p class="summary-label">Total Power</p>
+            <p class="summary-value">
+                <span id="total-watts">{{ snapshot.total_watts|stringformat:".0f" }}</span>
+                <span class="summary-unit">W</span>
+            </p>
+            <div class="summary-sub">
+                <i class="bi bi-cpu"></i> Instantaneous office draw
+            </div>
+        </div>
+    </div>
+
+    <!-- Today's usage -->
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="summary-card accent-info" id="card-today-usage">
+            <div class="d-flex justify-content-between align-items-start">
+                <div class="summary-icon"><i class="bi bi-battery-charging"></i></div>
+                <span class="text-secondary small"><i class="bi bi-calendar3"></i></span>
+            </div>
+            <p class="summary-label">Today's Usage</p>
+            <p class="summary-value">
+                <span id="today-kwh-value">{{ snapshot.today_kwh }}</span>
+                <span class="summary-unit">kWh</span>
+            </p>
+            <div class="summary-sub">
+                <span id="today-kwh-date">{{ snapshot.today_date|date:"l, M j" }}</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Active Alerts -->
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="summary-card accent-danger" id="card-active-alerts">
+            <div class="d-flex justify-content-between align-items-start">
+                <div class="summary-icon"><i class="bi bi-exclamation-triangle-fill"></i></div>
+                <span class="text-secondary small"><i class="bi bi-bell-fill"></i></span>
+            </div>
+            <p class="summary-label">Active Alerts</p>
+            <p class="summary-value">
+                <span id="active-alerts-value">{{ alerts|length }}</span>
+            </p>
+            <div class="summary-sub">
+                <a href="#section-alerts" class="link-light text-decoration-none">
+                    View live stream <i class="bi bi-arrow-right"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================== Live power widgets (Chart.js) ===================== -->
+<div class="row g-3 mb-4" id="section-power-widgets">
+
+    <!-- Current power: live rolling watts -->
+    <div class="col-12 col-xl-5">
+        <div class="dark-panel power-widget">
+            <div class="panel-header">
+                <h5>
+                    <i class="bi bi-activity"></i>Current Power
+                </h5>
+                <span class="text-secondary small">
+                    Rolling <span id="widget-current-window">60</span>s ·
+                    <span class="fw-semibold" id="widget-current-value">—</span> W
+                </span>
+            </div>
+            <div class="panel-body">
+                <div class="power-widget-chart-wrap">
+                    <canvas id="chart-current-power" aria-label="Current total watts over time"></canvas>
+                    <div class="power-widget-empty" id="widget-current-empty">
+                        <i class="bi bi-broadcast"></i>
+                        <div>Awaiting first sample…</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Per-room watts: bar chart -->
+    <div class="col-12 col-xl-4">
+        <div class="dark-panel power-widget">
+            <div class="panel-header">
+                <h5>
+                    <i class="bi bi-bar-chart-line-fill"></i>Per-Room Power
+                </h5>
+                <span class="text-secondary small">
+                    <span class="fw-semibold" id="widget-rooms-total">—</span> W total
+                </span>
+            </div>
+            <div class="panel-body">
+                <div class="power-widget-chart-wrap">
+                    <canvas id="chart-room-power" aria-label="Watts consumed per room"></canvas>
+                    <div class="power-widget-empty" id="widget-rooms-empty">
+                        <i class="bi bi-grid-3x3-gap"></i>
+                        <div>No rooms reporting yet.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Historical usage -->
+    <div class="col-12 col-xl-3">
+        <div class="dark-panel power-widget">
+            <div class="panel-header">
+                <h5>
+                    <i class="bi bi-graph-up-arrow"></i>Historical Usage
+                </h5>
+                <span class="text-secondary small">
+                    <span id="widget-history-window">—</span>
+                </span>
+            </div>
+            <div class="panel-body">
+                <div class="power-widget-kv">
+                    <div class="power-widget-kv-row">
+                        <span class="text-secondary small">Total</span>
+                        <span class="fw-semibold"><span id="widget-history-total">—</span> kWh</span>
+                    </div>
+                    <div class="power-widget-kv-row">
+                        <span class="text-secondary small">Daily avg</span>
+                        <span class="fw-semibold"><span id="widget-history-avg">—</span> kWh</span>
+                    </div>
+                </div>
+                <div class="power-widget-chart-wrap power-widget-chart-wrap-sm">
+                    <canvas id="chart-historical-usage" aria-label="Historical energy usage in kWh"></canvas>
+                    <div class="power-widget-empty" id="widget-history-empty">
+                        <i class="bi bi-calendar3"></i>
+                        <div>No history yet.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<!-- ===================== Rooms + History ===================== -->
+<div class="row g-3 mb-4">
+
+    <!-- Per-room breakdown -->
+    <div class="col-12 col-xl-6" id="section-rooms">
+        <div class="dark-panel">
+            <div class="panel-header">
+                <h5><i class="bi bi-grid-3x3-gap"></i>Per-Room Breakdown</h5>
+                <span class="text-secondary small">Click any room in the sidebar to jump</span>
+            </div>
+            <div class="panel-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-dark-soft align-middle">
+                        <thead>
+                            <tr>
+                                <th>Room</th>
+                                <th class="text-end">Watts</th>
+                                <th class="text-end">ON</th>
+                                <th class="text-end">OFF</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rooms-body">
+                            {% for room in snapshot.room_breakdown %}
+                            <tr data-room="{{ room.room }}">
+                                <td>
+                                    <div class="fw-semibold">{{ room.room }}</div>
+                                    <div class="text-secondary small">
+                                        {{ room.devices_on|add:room.devices_off }} devices
+                                    </div>
+                                </td>
+                                <td class="text-end">
+                                    <div class="fw-bold">{{ room.total_watts }} <span class="text-secondary small">W</span></div>
+                                    <div class="summary-bar mt-1">
+                                        <span style="width: 0%"></span>
+                                    </div>
+                                </td>
+                                <td class="text-end"><span class="status-badge on">{{ room.devices_on }}</span></td>
+                                <td class="text-end"><span class="status-badge off">{{ room.devices_off }}</span></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <th>Total</th>
+                                <th class="text-end">{{ snapshot.total_watts }} W</th>
+                                <th class="text-end"><span class="status-badge on">{{ snapshot.device_counts.devices_on }}</span></th>
+                                <th class="text-end"><span class="status-badge off">{{ snapshot.device_counts.devices_off }}</span></th>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Last 7 days history -->
+    <div class="col-12 col-xl-6" id="section-history">
+        <div class="dark-panel">
+            <div class="panel-header">
+                <h5><i class="bi bi-graph-up"></i>Last {{ history.points|length }} Days</h5>
+                <span class="text-secondary small">
+                    <span id="history-window">
+                        {{ history.window_start|date:"M j" }} –
+                        {{ history.window_end|date:"M j" }}
+                    </span>
+                </span>
+            </div>
+            <div class="panel-body">
+                <div id="history-body">
+                    {% for point in history.points %}
+                    <div class="history-row {% if point.date == snapshot.today_date %}is-today{% endif %}">
+                        <span class="h-date">{{ point.date|date:"M j" }}</span>
+                        <div class="h-bar"><span style="width: 0%"></span></div>
+                        <span class="h-kwh">{{ point.energy_kwh }} kWh</span>
+                    </div>
+                    {% endfor %}
+                </div>
+                <div class="d-flex flex-wrap justify-content-between align-items-center mt-3 pt-3 border-top border-secondary-subtle">
+                    <div>
+                        <small class="text-secondary">Total</small>
+                        <div class="fw-bold"><span id="history-total">{{ history.total_kwh }}</span> kWh</div>
+                    </div>
+                    <div>
+                        <small class="text-secondary">Daily average</small>
+                        <div class="fw-bold"><span id="history-average">{{ history.average_kwh }}</span> kWh</div>
+                    </div>
+                    <div>
+                        <small class="text-secondary">Days tracked</small>
+                        <div class="fw-bold">{{ history.points|length }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================== Office Floor Plan (top-view) ===================== -->
+<div class="row g-3 mb-4">
+    <div class="col-12" id="section-floorplan">
+        <div class="dark-panel">
+            <div class="panel-header">
+                <h5>
+                    <i class="bi bi-grid-3x3"></i>Office Floor Plan
+                    <span class="badge text-bg-secondary ms-2" id="floorplan-total">0</span>
+                </h5>
+                <span class="text-secondary small d-flex align-items-center gap-3 flex-wrap">
+                    <span class="fp-legend-item">
+                        <span class="fp-legend-dot fp-legend-light"></span>Light
+                    </span>
+                    <span class="fp-legend-item">
+                        <span class="fp-legend-dot fp-legend-fan"></span>Fan
+                    </span>
+                    <span class="fp-legend-item">
+                        <span class="fp-legend-dot fp-legend-desk"></span>Desk / Chair
+                    </span>
+                    <span>
+                        <i class="bi bi-broadcast"></i>Live via WebSocket
+                    </span>
+                </span>
+            </div>
+            <div class="panel-body">
+                <div class="floorplan-stage">
+                    <svg class="floorplan-svg"
+                         id="floorplan-svg"
+                         viewBox="0 0 1000 580"
+                         preserveAspectRatio="xMidYMid meet"
+                         role="img"
+                         aria-label="Top-view office floor plan with Drawing Room (waiting area), Work Room 1 and Work Room 2 connected by a corridor and an entry door">
+                        <!-- ============== Defs: gradients, glow, hatching ============== -->
+                        <defs>
+                            <pattern id="floorTile" width="40" height="40" patternUnits="userSpaceOnUse">
+                                <rect width="40" height="40" fill="#0f172a"/>
+                                <path d="M40 0H0v40" fill="none" stroke="#1e293b" stroke-width="1"/>
+                            </pattern>
+                            <pattern id="corridorTile" width="30" height="30" patternUnits="userSpaceOnUse">
+                                <rect width="30" height="30" fill="#0b1220"/>
+                                <path d="M30 0H0v30" fill="none" stroke="#1e293b" stroke-width="1"/>
+                            </pattern>
+                            <radialGradient id="lightGlow" cx="50%" cy="50%" r="50%">
+                                <stop offset="0%" stop-color="#fde68a" stop-opacity="0.85"/>
+                                <stop offset="40%" stop-color="#facc15" stop-opacity="0.45"/>
+                                <stop offset="100%" stop-color="#facc15" stop-opacity="0"/>
+                            </radialGradient>
+                            <radialGradient id="lightHalo" cx="50%" cy="50%" r="50%">
+                                <stop offset="0%" stop-color="#fef9c3" stop-opacity="0.6"/>
+                                <stop offset="100%" stop-color="#fef9c3" stop-opacity="0"/>
+                            </radialGradient>
+                            <linearGradient id="deskTop" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#475569"/>
+                                <stop offset="100%" stop-color="#334155"/>
+                            </linearGradient>
+                            <linearGradient id="chairTop" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#64748b"/>
+                                <stop offset="100%" stop-color="#475569"/>
+                            </linearGradient>
+                            <linearGradient id="sofaTop" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#a16207"/>
+                                <stop offset="100%" stop-color="#713f12"/>
+                            </linearGradient>
+                            <linearGradient id="sofaCushion" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#facc15"/>
+                                <stop offset="100%" stop-color="#ca8a04"/>
+                            </linearGradient>
+                            <linearGradient id="chairFabric" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#d97706"/>
+                                <stop offset="100%" stop-color="#92400e"/>
+                            </linearGradient>
+                            <linearGradient id="coffeeTop" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#78350f"/>
+                                <stop offset="100%" stop-color="#451a03"/>
+                            </linearGradient>
+                            <radialGradient id="plantLeaf" cx="50%" cy="40%" r="55%">
+                                <stop offset="0%" stop-color="#86efac"/>
+                                <stop offset="60%" stop-color="#22c55e"/>
+                                <stop offset="100%" stop-color="#14532d"/>
+                            </radialGradient>
+                            <symbol id="fanShape" viewBox="-30 -30 60 60">
+                                <circle cx="0" cy="0" r="6" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5"/>
+                                <g class="fan-blades">
+                                    <path d="M0 0 Q4 -4 6 -14 Q-4 -10 0 0 Z" fill="#cbd5e1"/>
+                                    <path d="M0 0 Q10 -4 14 6 Q10 -4 0 0 Z" fill="#cbd5e1"/>
+                                    <path d="M0 0 Q4 10 -6 14 Q4 4 0 0 Z" fill="#cbd5e1"/>
+                                    <path d="M0 0 Q-10 4 -14 -6 Q-4 -4 0 0 Z" fill="#cbd5e1"/>
+                                </g>
+                            </symbol>
+                            <!-- Reusable plant: terracotta pot + bushy leaves -->
+                            <symbol id="plantShape" viewBox="-24 -28 48 56">
+                                <ellipse cx="0" cy="14" rx="14" ry="3" fill="#0b1220" opacity="0.45"/>
+                                <path d="M-10 8 L-12 22 L12 22 L10 8 Z" fill="#9a3412" stroke="#7c2d12" stroke-width="1"/>
+                                <rect x="-12" y="6" width="24" height="3" fill="#c2410c"/>
+                                <circle cx="-6" cy="-2" r="9" fill="url(#plantLeaf)"/>
+                                <circle cx="6" cy="-4" r="10" fill="url(#plantLeaf)"/>
+                                <circle cx="0" cy="-12" r="8" fill="url(#plantLeaf)"/>
+                                <circle cx="-9" cy="-10" r="5" fill="url(#plantLeaf)"/>
+                                <circle cx="9" cy="-10" r="5" fill="url(#plantLeaf)"/>
+                            </symbol>
+                        </defs>
+
+                        <!-- ============== Outer building shell ============== -->
+                        <rect x="10" y="10" width="980" height="560" rx="12"
+                              fill="#020617" stroke="#334155" stroke-width="2"/>
+
+                        <!-- ============== Three side-by-side rooms ============== -->
+                        <!-- Drawing Room (left) -->
+                        <g class="fp-room" data-room="Drawing Room">
+                            <rect class="fp-room-floor" x="30" y="30" width="320" height="460"
+                                  rx="8" fill="url(#floorTile)" stroke="#475569" stroke-width="2"/>
+                            <text class="fp-room-label" x="190" y="58" text-anchor="middle">Drawing Room</text>
+
+                            <!-- Sofa (top-left) — 3-seater along top wall -->
+                            <g class="fp-furniture fp-sofa">
+                                <!-- back rest -->
+                                <rect class="fp-sofa-back" x="55" y="95" width="160" height="18" rx="6" fill="url(#sofaTop)" stroke="#854d0e" stroke-width="1"/>
+                                <!-- seat cushions -->
+                                <rect class="fp-sofa-seat" x="55" y="115" width="50" height="34" rx="4" fill="url(#sofaCushion)" stroke="#854d0e" stroke-width="1"/>
+                                <rect class="fp-sofa-seat" x="107" y="115" width="50" height="34" rx="4" fill="url(#sofaCushion)" stroke="#854d0e" stroke-width="1"/>
+                                <rect class="fp-sofa-seat" x="159" y="115" width="50" height="34" rx="4" fill="url(#sofaCushion)" stroke="#854d0e" stroke-width="1"/>
+                                <!-- arm rests -->
+                                <rect class="fp-sofa-arm" x="51" y="93" width="10" height="60" rx="4" fill="url(#sofaTop)" stroke="#854d0e" stroke-width="1"/>
+                                <rect class="fp-sofa-arm" x="207" y="93" width="10" height="60" rx="4" fill="url(#sofaTop)" stroke="#854d0e" stroke-width="1"/>
+                            </g>
+
+                            <!-- Coffee table (centre, in front of sofa) -->
+                            <g class="fp-furniture fp-coffee">
+                                <rect class="fp-coffee-shape" x="90" y="180" width="100" height="50" rx="6" fill="url(#coffeeTop)" stroke="#451a03" stroke-width="1.2"/>
+                                <rect class="fp-coffee-shape" x="96" y="186" width="88" height="38" rx="4" fill="none" stroke="#92400e" stroke-width="0.6" opacity="0.5"/>
+                            </g>
+
+                            <!-- Lounge chair / armchair (bottom-left, facing up-right) -->
+                            <g class="fp-furniture fp-chair-lounge">
+                                <rect class="fp-lounge-back" x="58" y="350" width="62" height="14" rx="5" fill="url(#chairFabric)" stroke="#7c2d12" stroke-width="1"/>
+                                <rect class="fp-lounge-seat" x="58" y="365" width="62" height="42" rx="6" fill="url(#chairFabric)" stroke="#7c2d12" stroke-width="1"/>
+                                <rect class="fp-lounge-arm" x="54" y="348" width="8" height="62" rx="3" fill="#b45309" stroke="#7c2d12" stroke-width="1"/>
+                                <rect class="fp-lounge-arm" x="116" y="348" width="8" height="62" rx="3" fill="#b45309" stroke="#7c2d12" stroke-width="1"/>
+                            </g>
+
+                            <!-- Plant accents in Drawing Room -->
+                            <g class="fp-decor fp-plant" transform="translate(285 60)">
+                                <use href="#plantShape"/>
+                            </g>
+                            <g class="fp-decor fp-plant" transform="translate(60 440)">
+                                <use href="#plantShape"/>
+                            </g>
+                            <g class="fp-decor fp-plant" transform="translate(305 410)">
+                                <use href="#plantShape"/>
+                            </g>
+
+                            <!-- Door swings at bottom of Drawing Room -->
+                            <path class="fp-door-arc" d="M 80 490 A 60 60 0 0 1 140 490"
+                                  fill="none" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
+                            <line class="fp-door-leaf" x1="80" y1="490" x2="140" y2="490"
+                                  stroke="#cbd5e1" stroke-width="2"/>
+                            <path class="fp-door-arc" d="M 230 490 A 55 55 0 0 1 285 490"
+                                  fill="none" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
+                            <line class="fp-door-leaf" x1="230" y1="490" x2="285" y2="490"
+                                  stroke="#cbd5e1" stroke-width="2"/>
+
+                            <!-- Ceiling fans (2) — one above coffee table, one above lounge area -->
+                            <g class="fp-fan fp-fan-pos fp-fan-on-marker" data-device-id="" data-room="Drawing Room" data-type="Fan" data-position="center-left" data-x="135" data-y="115">
+                                <title>Drawing Room Fan 1</title>
+                                <circle class="fp-fan-mount" cx="135" cy="115" r="18" fill="#0b1220" stroke="#94a3b8" stroke-width="1.5"/>
+                                <use href="#fanShape" x="135" y="115"/>
+                            </g>
+                            <g class="fp-fan fp-fan-pos fp-fan-on-marker" data-device-id="" data-room="Drawing Room" data-type="Fan" data-position="center-right" data-x="255" data-y="220">
+                                <title>Drawing Room Fan 2</title>
+                                <circle class="fp-fan-mount" cx="255" cy="220" r="18" fill="#0b1220" stroke="#94a3b8" stroke-width="1.5"/>
+                                <use href="#fanShape" x="255" y="220"/>
+                            </g>
+                            <text class="fp-device-tag" x="135" y="148" text-anchor="middle">Fan 1</text>
+                            <text class="fp-device-tag" x="255" y="252" text-anchor="middle">Fan 2</text>
+
+                            <!-- Lights (3) — spaced across the room -->
+                            <g class="fp-light fp-light-on-marker" data-device-id="" data-room="Drawing Room" data-type="Light" data-position="back-left" data-x="75" data-y="295">
+                                <title>Drawing Room Light 1</title>
+                                <circle class="fp-light-halo" cx="75" cy="295" r="36" fill="url(#lightHalo)"/>
+                                <circle class="fp-light-glow" cx="75" cy="295" r="18" fill="url(#lightGlow)"/>
+                                <circle class="fp-light-bulb" cx="75" cy="295" r="6" fill="#facc15" stroke="#fde68a" stroke-width="1.5"/>
+                                <text class="fp-device-tag" x="75" y="318" text-anchor="middle">Light 1</text>
+                            </g>
+                            <g class="fp-light fp-light-on-marker" data-device-id="" data-room="Drawing Room" data-type="Light" data-position="back-center" data-x="195" data-y="310">
+                                <title>Drawing Room Light 2</title>
+                                <circle class="fp-light-halo" cx="195" cy="310" r="36" fill="url(#lightHalo)"/>
+                                <circle class="fp-light-glow" cx="195" cy="310" r="18" fill="url(#lightGlow)"/>
+                                <circle class="fp-light-bulb" cx="195" cy="310" r="6" fill="#facc15" stroke="#fde68a" stroke-width="1.5"/>
+                                <text class="fp-device-tag" x="195" y="333" text-anchor="middle">Light 2</text>
+                            </g>
+                            <g class="fp-light fp-light-on-marker" data-device-id="" data-room="Drawing Room" data-type="Light" data-position="back-right" data-x="300" data-y="295">
+                                <title>Drawing Room Light 3</title>
+                                <circle class="fp-light-halo" cx="300" cy="295" r="36" fill="url(#lightHalo)"/>
+                                <circle class="fp-light-glow" cx="300" cy="295" r="18" fill="url(#lightGlow)"/>
+                                <circle class="fp-light-bulb" cx="300" cy="295" r="6" fill="#facc15" stroke="#fde68a" stroke-width="1.5"/>
+                                <text class="fp-device-tag" x="300" y="318" text-anchor="middle">Light 3</text>
+                            </g>
+                        </g>
+
+                        <!-- ============== Work Room 1 (middle) ============== -->
+                        <g class="fp-room" data-room="Work Room 1">
+                            <rect class="fp-room-floor" x="360" y="30" width="290" height="460"
+                                  rx="8" fill="url(#floorTile)" stroke="#475569" stroke-width="2"/>
+                            <text class="fp-room-label" x="505" y="58" text-anchor="middle">Work Room 1</text>
+
+                            <!-- 3 chair-table workstations arranged in a clean row -->
+                            <g class="fp-desk" data-desk-id="wr1-d1">
+                                <rect class="fp-desk-shape" x="388" y="346" width="74" height="46" rx="6" fill="url(#deskTop)" stroke="#94a3b8" stroke-width="1.5"/>
+                            </g>
+                            <g class="fp-chair" data-chair-of="wr1-d1">
+                                <rect class="fp-chair-shape" x="414" y="395" width="22" height="18" rx="4" fill="url(#chairTop)" stroke="#cbd5e1" stroke-width="1"/>
+                            </g>
+                            <text class="fp-desk-label" x="425" y="340" text-anchor="middle">Table 1</text>
+                            <circle class="fp-seat-marker" cx="425" cy="402" r="6" />
+
+                            <g class="fp-desk" data-desk-id="wr1-d2">
+                                <rect class="fp-desk-shape" x="488" y="346" width="74" height="46" rx="6" fill="url(#deskTop)" stroke="#94a3b8" stroke-width="1.5"/>
+                            </g>
+                            <g class="fp-chair" data-chair-of="wr1-d2">
+                                <rect class="fp-chair-shape" x="514" y="395" width="22" height="18" rx="4" fill="url(#chairTop)" stroke="#cbd5e1" stroke-width="1"/>
+                            </g>
+                            <text class="fp-desk-label" x="525" y="340" text-anchor="middle">Table 2</text>
+                            <circle class="fp-seat-marker" cx="525" cy="402" r="6" />
+
+                            <g class="fp-desk" data-desk-id="wr1-d3">
+                                <rect class="fp-desk-shape" x="588" y="346" width="74" height="46" rx="6" fill="url(#deskTop)" stroke="#94a3b8" stroke-width="1.5"/>
+                            </g>
+                            <g class="fp-chair" data-chair-of="wr1-d3">
+                                <rect class="fp-chair-shape" x="614" y="395" width="22" height="18" rx="4" fill="url(#chairTop)" stroke="#cbd5e1" stroke-width="1"/>
+                            </g>
+                            <text class="fp-desk-label" x="625" y="340" text-anchor="middle">Table 3</text>
+                            <circle class="fp-seat-marker" cx="625" cy="402" r="6" />
+
+                            <!-- Door at the bottom-left of the back wall -->
+                            <path class="fp-door-arc" d="M 410 490 A 55 55 0 0 1 470 490"
+                                  fill="none" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
+                            <line class="fp-door-leaf" x1="410" y1="490" x2="470" y2="490"
+                                  stroke="#cbd5e1" stroke-width="2"/>
+
+                            <!-- Ceiling fans (2) — evenly spread across the room midline -->
+                            <g class="fp-fan fp-fan-pos fp-fan-on-marker" data-device-id="" data-room="Work Room 1" data-type="Fan" data-position="center-left" data-x="445" data-y="220">
+                                <title>Work Room 1 Fan 1</title>
+                                <circle class="fp-fan-mount" cx="445" cy="220" r="18" fill="#0b1220" stroke="#94a3b8" stroke-width="1.5"/>
+                                <use href="#fanShape" x="445" y="220"/>
+                            </g>
+                            <g class="fp-fan fp-fan-pos fp-fan-on-marker" data-device-id="" data-room="Work Room 1" data-type="Fan" data-position="center-right" data-x="585" data-y="220">
+                                <title>Work Room 1 Fan 2</title>
+                                <circle class="fp-fan-mount" cx="585" cy="220" r="18" fill="#0b1220" stroke="#94a3b8" stroke-width="1.5"/>
+                                <use href="#fanShape" x="585" y="220"/>
+                            </g>
+                            <text class="fp-device-tag" x="445" y="252" text-anchor="middle">Fan 1</text>
+                            <text class="fp-device-tag" x="585" y="252" text-anchor="middle">Fan 2</text>
+
+                            <!-- Lights (3) — evenly spread along the top strip -->
+                            <g class="fp-light fp-light-on-marker" data-device-id="" data-room="Work Room 1" data-type="Light" data-position="back-left" data-x="425" data-y="115">
+                                <title>Work Room 1 Light 1</title>
+                                <circle class="fp-light-halo" cx="425" cy="115" r="36" fill="url(#lightHalo)"/>
+                                <circle class="fp-light-glow" cx="425" cy="115" r="18" fill="url(#lightGlow)"/>
+                                <circle class="fp-light-bulb" cx="425" cy="115" r="6" fill="#facc15" stroke="#fde68a" stroke-width="1.5"/>
+                                <text class="fp-device-tag" x="425" y="138" text-anchor="middle">Light 1</text>
+                            </g>
+                            <g class="fp-light fp-light-on-marker" data-device-id="" data-room="Work Room 1" data-type="Light" data-position="back-center" data-x="515" data-y="115">
+                                <title>Work Room 1 Light 2</title>
+                                <circle class="fp-light-halo" cx="515" cy="115" r="36" fill="url(#lightHalo)"/>
+                                <circle class="fp-light-glow" cx="515" cy="115" r="18" fill="url(#lightGlow)"/>
+                                <circle class="fp-light-bulb" cx="515" cy="115" r="6" fill="#facc15" stroke="#fde68a" stroke-width="1.5"/>
+                                <text class="fp-device-tag" x="515" y="138" text-anchor="middle">Light 2</text>
+                            </g>
+                            <g class="fp-light fp-light-on-marker" data-device-id="" data-room="Work Room 1" data-type="Light" data-position="back-right" data-x="605" data-y="115">
+                                <title>Work Room 1 Light 3</title>
+                                <circle class="fp-light-halo" cx="605" cy="115" r="36" fill="url(#lightHalo)"/>
+                                <circle class="fp-light-glow" cx="605" cy="115" r="18" fill="url(#lightGlow)"/>
+                                <circle class="fp-light-bulb" cx="605" cy="115" r="6" fill="#facc15" stroke="#fde68a" stroke-width="1.5"/>
+                                <text class="fp-device-tag" x="605" y="138" text-anchor="middle">Light 3</text>
+                            </g>
+                        </g>
+
+                        <!-- ============== Work Room 2 (right) ============== -->
+                        <g class="fp-room" data-room="Work Room 2">
+                            <rect class="fp-room-floor" x="660" y="30" width="320" height="460"
+                                  rx="8" fill="url(#floorTile)" stroke="#475569" stroke-width="2"/>
+                            <text class="fp-room-label" x="820" y="58" text-anchor="middle">Work Room 2</text>
+
+                            <!-- 3 chair-table workstations arranged in a clean row -->
+                            <g class="fp-desk" data-desk-id="wr2-d1">
+                                <rect class="fp-desk-shape" x="692" y="346" width="74" height="46" rx="6" fill="url(#deskTop)" stroke="#94a3b8" stroke-width="1.5"/>
+                            </g>
+                            <g class="fp-chair" data-chair-of="wr2-d1">
+                                <rect class="fp-chair-shape" x="718" y="395" width="22" height="18" rx="4" fill="url(#chairTop)" stroke="#cbd5e1" stroke-width="1"/>
+                            </g>
+                            <text class="fp-desk-label" x="729" y="340" text-anchor="middle">Table 1</text>
+                            <circle class="fp-seat-marker" cx="729" cy="402" r="6" />
+
+                            <g class="fp-desk" data-desk-id="wr2-d2">
+                                <rect class="fp-desk-shape" x="802" y="346" width="74" height="46" rx="6" fill="url(#deskTop)" stroke="#94a3b8" stroke-width="1.5"/>
+                            </g>
+                            <g class="fp-chair" data-chair-of="wr2-d2">
+                                <rect class="fp-chair-shape" x="828" y="395" width="22" height="18" rx="4" fill="url(#chairTop)" stroke="#cbd5e1" stroke-width="1"/>
+                            </g>
+                            <text class="fp-desk-label" x="839" y="340" text-anchor="middle">Table 2</text>
+                            <circle class="fp-seat-marker" cx="839" cy="402" r="6" />
+
+                            <g class="fp-desk" data-desk-id="wr2-d3">
+                                <rect class="fp-desk-shape" x="912" y="346" width="74" height="46" rx="6" fill="url(#deskTop)" stroke="#94a3b8" stroke-width="1.5"/>
+                            </g>
+                            <g class="fp-chair" data-chair-of="wr2-d3">
+                                <rect class="fp-chair-shape" x="938" y="395" width="22" height="18" rx="4" fill="url(#chairTop)" stroke="#cbd5e1" stroke-width="1"/>
+                            </g>
+                            <text class="fp-desk-label" x="949" y="340" text-anchor="middle">Table 3</text>
+                            <circle class="fp-seat-marker" cx="949" cy="402" r="6" />
+
+                            <!-- Door at the bottom-left of the back wall -->
+                            <path class="fp-door-arc" d="M 730 490 A 55 55 0 0 1 790 490"
+                                  fill="none" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
+                            <line class="fp-door-leaf" x1="730" y1="490" x2="790" y2="490"
+                                  stroke="#cbd5e1" stroke-width="2"/>
+
+                            <!-- Ceiling fans (2) — evenly spread across the room midline -->
+                            <g class="fp-fan fp-fan-pos fp-fan-on-marker" data-device-id="" data-room="Work Room 2" data-type="Fan" data-position="center-left" data-x="770" data-y="220">
+                                <title>Work Room 2 Fan 1</title>
+                                <circle class="fp-fan-mount" cx="770" cy="220" r="18" fill="#0b1220" stroke="#94a3b8" stroke-width="1.5"/>
+                                <use href="#fanShape" x="770" y="220"/>
+                            </g>
+                            <g class="fp-fan fp-fan-pos fp-fan-on-marker" data-device-id="" data-room="Work Room 2" data-type="Fan" data-position="center-right" data-x="910" data-y="220">
+                                <title>Work Room 2 Fan 2</title>
+                                <circle class="fp-fan-mount" cx="910" cy="220" r="18" fill="#0b1220" stroke="#94a3b8" stroke-width="1.5"/>
+                                <use href="#fanShape" x="910" y="220"/>
+                            </g>
+                            <text class="fp-device-tag" x="770" y="252" text-anchor="middle">Fan 1</text>
+                            <text class="fp-device-tag" x="910" y="252" text-anchor="middle">Fan 2</text>
+
+                            <!-- Lights (3) — evenly spread along the top strip -->
+                            <g class="fp-light fp-light-on-marker" data-device-id="" data-room="Work Room 2" data-type="Light" data-position="back-left" data-x="740" data-y="115">
+                                <title>Work Room 2 Light 1</title>
+                                <circle class="fp-light-halo" cx="740" cy="115" r="36" fill="url(#lightHalo)"/>
+                                <circle class="fp-light-glow" cx="740" cy="115" r="18" fill="url(#lightGlow)"/>
+                                <circle class="fp-light-bulb" cx="740" cy="115" r="6" fill="#facc15" stroke="#fde68a" stroke-width="1.5"/>
+                                <text class="fp-device-tag" x="740" y="138" text-anchor="middle">Light 1</text>
+                            </g>
+                            <g class="fp-light fp-light-on-marker" data-device-id="" data-room="Work Room 2" data-type="Light" data-position="back-center" data-x="840" data-y="115">
+                                <title>Work Room 2 Light 2</title>
+                                <circle class="fp-light-halo" cx="840" cy="115" r="36" fill="url(#lightHalo)"/>
+                                <circle class="fp-light-glow" cx="840" cy="115" r="18" fill="url(#lightGlow)"/>
+                                <circle class="fp-light-bulb" cx="840" cy="115" r="6" fill="#facc15" stroke="#fde68a" stroke-width="1.5"/>
+                                <text class="fp-device-tag" x="840" y="138" text-anchor="middle">Light 2</text>
+                            </g>
+                            <g class="fp-light fp-light-on-marker" data-device-id="" data-room="Work Room 2" data-type="Light" data-position="back-right" data-x="940" data-y="115">
+                                <title>Work Room 2 Light 3</title>
+                                <circle class="fp-light-halo" cx="940" cy="115" r="36" fill="url(#lightHalo)"/>
+                                <circle class="fp-light-glow" cx="940" cy="115" r="18" fill="url(#lightGlow)"/>
+                                <circle class="fp-light-bulb" cx="940" cy="115" r="6" fill="#facc15" stroke="#fde68a" stroke-width="1.5"/>
+                                <text class="fp-device-tag" x="940" y="138" text-anchor="middle">Light 3</text>
+                            </g>
+                        </g>
+
+                        <!-- ============== Corridor (bottom strip) ============== -->
+                        <g class="fp-corridor">
+                            <rect x="30" y="495" width="950" height="50" rx="4"
+                                  fill="url(#corridorTile)" stroke="#334155" stroke-width="1"/>
+                            <!-- inner floor seam between rooms & corridor -->
+                            <line x1="30" y1="495" x2="980" y2="495"
+                                  stroke="#475569" stroke-width="1" stroke-dasharray="2 4" opacity="0.5"/>
+
+                            <!-- Entry door + arrow (mid-corridor) -->
+                            <g class="fp-entry">
+                                <line x1="500" y1="550" x2="500" y2="525" stroke="#cbd5e1" stroke-width="2"/>
+                                <path d="M 540 490 A 40 40 0 0 1 500 530" fill="none" stroke="#94a3b8" stroke-width="1.2"/>
+                                <path d="M 460 490 A 40 40 0 0 0 500 530" fill="none" stroke="#94a3b8" stroke-width="1.2"/>
+                                <!-- arrow pointing into the corridor -->
+                                <path d="M 500 568 L 490 558 L 510 558 Z" fill="#fde68a" stroke="#facc15" stroke-width="1"/>
+                                <text x="500" y="565" text-anchor="middle"
+                                      font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+                                      font-size="10" font-weight="700" fill="#fde68a" letter-spacing="0.18em">ENTRY</text>
+                            </g>
+
+                        </g>
+                    </svg>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================== Live device panel (grouped by room) ===================== -->
+<div class="row g-3 mb-4">
+    <div class="col-12" id="section-live-devices">
+        <div class="dark-panel">
+            <div class="panel-header">
+                <h5>
+                    <i class="bi bi-broadcast"></i>Live Devices by Room
+                    <span class="badge text-bg-secondary ms-2" id="live-devices-total">0</span>
+                </h5>
+                <span class="text-secondary small">
+                    <span class="status-badge on me-1">ON</span>
+                    <span class="status-badge off me-2">OFF</span>
+                    Updates via WebSocket
+                </span>
+            </div>
+            <div class="panel-body">
+                <div class="room-grid" id="room-grid">
+                    <!-- Populated by JS; each .room-card holds 2 fans + 3 lights -->
+                </div>
+                <div id="live-devices-empty" class="alert-stream d-none">
+                    <li class="empty-state">
+                        <i class="bi bi-inboxes"></i>
+                        <div>No devices registered yet.</div>
+                    </li>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================== Devices + Alerts ===================== -->
+<div class="row g-3 mb-4">
+
+    <!-- Devices list -->
+    <div class="col-12 col-xl-5" id="section-devices">
+        <div class="dark-panel">
+            <div class="panel-header">
+                <h5><i class="bi bi-cpu"></i>Devices</h5>
+                <span class="text-secondary small">
+                    <span id="devices-total-value">{{ snapshot.device_counts.total_devices }}</span>
+                    registered
+                </span>
+            </div>
+            <div class="panel-body">
+                <div id="devices-list">
+                    {% for d in devices %}
+                    <div class="device-card {% if d.status == 'ON' %}is-on{% else %}is-off{% endif %}"
+                         data-device-id="{{ d.id }}">
+                        <div>
+                            <div class="device-name">
+                                {% if d.type == 'Fan' %}
+                                <i class="bi bi-fan me-2"></i>
+                                {% else %}
+                                <i class="bi bi-lightbulb me-2"></i>
+                                {% endif %}
+                                {{ d.name }}
+                            </div>
+                            <div class="device-meta">{{ d.room }} · {{ d.type }}</div>
+                        </div>
+                        <div class="text-end">
+                            <span class="status-badge {% if d.status == 'ON' %}on{% else %}off{% endif %}">
+                                {{ d.status }}
+                            </span>
+                            <div class="small text-secondary mt-1">{{ d.power }} W</div>
+                        </div>
+                    </div>
+                    {% empty %}
+                    <div class="alert-stream">
+                        <li class="empty-state">
+                            <i class="bi bi-inboxes"></i>
+                            <div>No devices registered yet.</div>
+                        </li>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Alerts panel -->
+    <div class="col-12 col-xl-7" id="section-alerts">
+        <div class="dark-panel alerts-panel">
+            <div class="panel-header">
+                <h5>
+                    <i class="bi bi-bell-fill"></i>Alerts
+                    <span class="badge text-bg-danger ms-2" id="alerts-tab-badge">{{ alerts|length }}</span>
+                </h5>
+                <div class="d-flex align-items-center gap-3">
+                    <div class="alerts-severity-legend d-none d-md-flex">
+                        <span class="severity-pill sev-info" title="Info"><i class="bi bi-info-circle-fill"></i>Info</span>
+                        <span class="severity-pill sev-warning" title="Warning"><i class="bi bi-exclamation-triangle-fill"></i>Warning</span>
+                        <span class="severity-pill sev-critical" title="Critical"><i class="bi bi-fire"></i>Critical</span>
+                    </div>
+                    <span class="text-secondary small">
+                        <i class="bi bi-sort-down me-1"></i>Newest first
+                    </span>
+                </div>
+            </div>
+            <div class="panel-body p-0">
+                <div class="alerts-table-wrap">
+                    <table class="alerts-table" aria-label="Live alerts">
+                        <thead>
+                            <tr>
+                                <th scope="col" class="col-state"><span class="visually-hidden">State</span></th>
+                                <th scope="col" class="col-severity">Severity</th>
+                                <th scope="col" class="col-room">Room</th>
+                                <th scope="col" class="col-message">Message</th>
+                                <th scope="col" class="col-time">Timestamp</th>
+                            </tr>
+                        </thead>
+                        <tbody id="alert-stream">
+                            {% for alert in alerts %}
+                            <tr class="alert-row {{ alert.severity|default:'warning' }} {% if alert.resolved %}is-resolved{% else %}is-active{% endif %}"
+                                data-alert-id="{{ alert.id }}"
+                                data-severity="{{ alert.severity|default:'warning' }}"
+                                data-resolved="{{ alert.resolved|yesno:'true,false' }}"
+                                data-timestamp="{{ alert.timestamp|date:'c' }}">
+                                <td class="col-state">
+                                    <span class="alert-state-dot" aria-hidden="true"></span>
+                                </td>
+                                <td class="col-severity">
+                                    {% with sev=alert.severity|default:'warning' %}
+                                    <span class="severity-badge sev-{{ sev }}">
+                                        {% if sev == 'critical' %}<i class="bi bi-fire"></i>
+                                        {% elif sev == 'warning' %}<i class="bi bi-exclamation-triangle-fill"></i>
+                                        {% else %}<i class="bi bi-info-circle-fill"></i>{% endif %}
+                                        {{ sev|capfirst }}
+                                    </span>
+                                    {% endwith %}
+                                </td>
+                                <td class="col-room">
+                                    <span class="alert-room-pill">
+                                        <i class="bi bi-geo-alt me-1"></i>{{ alert.room }}
+                                    </span>
+                                </td>
+                                <td class="col-message">
+                                    <div class="alert-message-text">{{ alert.message }}</div>
+                                </td>
+                                <td class="col-time">
+                                    <time class="alert-time" datetime="{{ alert.timestamp|date:'c' }}" title="{{ alert.timestamp|date:'M j, Y H:i:s' }}">
+                                        <i class="bi bi-clock me-1"></i>{{ alert.timestamp|date:"H:i:s" }}
+                                    </time>
+                                    <span class="alert-status status-badge {% if alert.resolved %}off{% else %}on{% endif %}">
+                                        {% if alert.resolved %}Resolved{% else %}Active{% endif %}
+                                    </span>
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr class="alerts-empty">
+                                <td colspan="5">
+                                    <div class="empty-state">
+                                        <i class="bi bi-check-circle"></i>
+                                        <div>No alerts — everything looks good.</div>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<!-- Bootstrap history bars get sized after the WS hands us the snapshot;
+     the script below computes initial widths right after first paint. -->
+<script>
+    (function () {
+        const rows = document.querySelectorAll("#history-body .history-row .h-bar > span");
+        let max = 0;
+        document.querySelectorAll("#history-body .history-row").forEach((row) => {
+            const txt = row.querySelector(".h-kwh");
+            if (txt) {
+                const n = parseFloat((txt.textContent || "").replace(/[^0-9.\-]/g, ""));
+                if (Number.isFinite(n)) max = Math.max(max, n);
+            }
+        });
+        if (!max) return;
+        document.querySelectorAll("#history-body .history-row").forEach((row) => {
+            const txt = row.querySelector(".h-kwh");
+            const bar = row.querySelector(".h-bar > span");
+            if (!txt || !bar) return;
+            const n = parseFloat((txt.textContent || "").replace(/[^0-9.\-]/g, ""));
+            if (Number.isFinite(n)) bar.style.width = ((n / max) * 100).toFixed(1) + "%";
+        });
+
+        // Per-room bars initial sizing
+        const roomRows = document.querySelectorAll("#rooms-body tr");
+        let roomMax = 0;
+        roomRows.forEach((tr) => {
+            const wattsText = tr.querySelector("td:nth-child(2) .fw-bold");
+            if (wattsText) {
+                const n = parseFloat((wattsText.textContent || "").replace(/[^0-9.\-]/g, ""));
+                if (Number.isFinite(n)) roomMax = Math.max(roomMax, n);
+            }
+        });
+        if (roomMax) {
+            roomRows.forEach((tr) => {
+                const wattsText = tr.querySelector("td:nth-child(2) .fw-bold");
+                const bar = tr.querySelector("td:nth-child(2) .summary-bar > span");
+                if (!wattsText || !bar) return;
+                const n = parseFloat((wattsText.textContent || "").replace(/[^0-9.\-]/g, ""));
+                if (Number.isFinite(n)) bar.style.width = ((n / roomMax) * 100).toFixed(1) + "%";
+            });
+        }
+
+        // Initial donut percentages for ON/OFF
+        const on = parseInt(document.getElementById("devices-on-value").textContent, 10) || 0;
+        const off = parseInt(document.getElementById("devices-off-value").textContent, 10) || 0;
+        const total = Math.max(1, on + off);
+        const onBar = document.getElementById("devices-on-bar");
+        const offBar = document.getElementById("devices-off-bar");
+        if (onBar) onBar.style.width = ((on / total) * 100).toFixed(1) + "%";
+        if (offBar) offBar.style.width = ((off / total) * 100).toFixed(1) + "%";
+        const ratio = document.getElementById("devices-on-ratio");
+        if (ratio) ratio.textContent = Math.round((on / total) * 100) + "%";
+    })();
+</script>
+{% endblock %}
