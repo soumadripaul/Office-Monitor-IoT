@@ -7,7 +7,6 @@
 See [Screenshots](#screenshots) for live dashboard, per-room, floor-plan,
 alerts, Discord bot and circuit simulation captures, and the
 [System architecture](#system-architecture) diagram below.
-
 ---
 
 ## Overview
@@ -66,6 +65,13 @@ an optional Discord bot token.
   produces realistic watt readings, and feeds the alert engine with real
   conditions to fire on.
 
+---
+
+## 🎥 Demo video
+
+A short walkthrough of the live dashboard, simulator and Discord bot:
+
+[![Watch the demo on Loom](https://cdn.loom.com/sessions/thumbnails/PASTE_VIDEO_ID-with-play.gif)](https://www.loom.com/share/72794aeb8c784609841958b7dd22137e)
 ---
 
 ## Architecture
@@ -240,10 +246,8 @@ Logs from each component are tagged and written to `.\logs\`.
 
 > Requires a populated `.env` (see [Environment variables](#environment-variables)).
 
-1. **[Invite the bot to your server](https://discord.com/oauth2/authorize?client_id=PASTE_CLIENT_ID&scope=bot+applications.commands&permissions=274877906944)**
-   with **Send Messages** and the **Message Content Intent** enabled.
-   *(replace `PASTE_CLIENT_ID` with the **Application ID** from
-   <https://discord.com/developers/applications>)*
+1. Invite the bot to your server with **Send Messages** and the **Message
+   Content Intent** enabled.
 2. Make sure the Django REST API is up (either via `run_all.ps1` or by
    starting daphne separately).
 3. In a second terminal with the virtualenv active, run:
@@ -314,7 +318,7 @@ backend (REST for commands, WebSockets for live updates), which serves both the
 and fans new events out to the SQLite database, the dashboard, and the Discord
 alert channel.
 
-![System architecture](Screenshots/System%20Architecture.jpeg)
+![System architecture](docs/screenshots/system-architecture.png)
 
 The diagram breaks down into four swimlanes:
 
@@ -337,22 +341,22 @@ service writes → WS broadcast → Discord alert).
 
 ## Screenshots
 
-> The captures below live in [`Screenshots/`](./Screenshots) and render
-> inline on GitHub / GitLab.
+> Drop your captured PNGs into `docs/screenshots/` using the file names below
+> and they will render inline in GitHub / GitLab preview.
 
 ### Live dashboard
-![Dashboard overview](Screenshots/Dashboard.png)
+![Dashboard overview](docs/screenshots/dashboard.png)
 
 The dark-themed dashboard with summary cards, live per-room breakdown and
 the SVG floor plan.
 
 ### Per-room breakdown + history
-![Per-room breakdown](Screenshots/Per%20Room%20Breakdown%20.png)
+![Rooms and history](docs/screenshots/rooms-history.png)
 
 Per-room watt totals, ON/OFF counts, and the last-7-days energy bar list.
 
 ### Floor plan with live fixtures
-![Floor plan](Screenshots/office%20Floor%20Plan.png)
+![Floor plan](docs/screenshots/floorplan.png)
 
 The SVG floor plan: Drawing Room (sofa + coffee table + lounge chair),
 Work Room 1 + Work Room 2 (desks & chairs), corridor + entry, with ceiling
@@ -360,13 +364,13 @@ fans and lights that visually flip ON/OFF as the simulator (or real
 hardware) changes state.
 
 ### Alerts panel
-![Alerts](Screenshots/Alerts.png)
+![Alerts](docs/screenshots/alerts.png)
 
 Severity-badged alert stream — info / warning / critical — newest first,
 with active/resolved column.
 
 ### Discord bot
-![Discord bot](Screenshots/Discord%20Bot.png)
+![Discord bot](docs/screenshots/discord-bot.png)
 
 `!status`, `!room work1`, `!usage 14` rendered as conversational text. The
 bottom shows an auto-posted alert from the watcher.
@@ -374,15 +378,6 @@ bottom shows an auto-posted alert from the watcher.
 ---
 
 ## 🔌 Hardware Design
-
-### Circuit simulation
-![Circuit simulation](Screenshots/Circuit%20Simulation.jpeg)
-
-The ESP32 + 5-channel relay + LED load rig used to validate ON/OFF behaviour
-end-to-end against the Django backend. The GPIO map and relay wiring below
-mirror what is shown in the photo.
-
----
 
 ### 🧠 Core Controller
 - **ESP32 DevKit V1**
